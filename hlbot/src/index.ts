@@ -5,6 +5,7 @@ import { HyperliquidFeed, fetchMeta } from './feeds/hyperliquid.js';
 import { Engine } from './engine.js';
 import { LiveExecutor, ShadowExecutor, type Executor } from './exec/executor.js';
 import { startServer } from './server.js';
+import { StreetDesk } from './street/desk.js';
 
 async function main() {
   assertConfig();
@@ -27,7 +28,15 @@ async function main() {
     startBinance([...engine.coins.keys()].map(c => c.toLowerCase()), t => engine.onTick(t));
   }
   engine.start();
-  startServer(engine as any);
+  // Street desk (the 9-prompt modules): advice and risk gate only, refreshed in the background.
+  let desk: StreetDesk | undefined;
+  if (process.env.STREET === '1') {
+    const coins = (process.env.STREET_COINS ?? 'PAXG,xyz:GOLD').split(',').map(s => s.trim()).filter(Boolean);
+    desk = new StreetDesk(coins, (process.env.STREET_TF ?? '8h') as '8h');
+    desk.start();
+    log('info', 'main', `street desk on: ${coins.join(',')} (${desk.tf}); see /api/street`);
+  }
+  startServer(engine as any, desk);
   log('info', 'main', `mode=${CFG.mode.toUpperCase()} coins=${[...engine.coins.keys()].join(',')} clip=$${CFG.clipUsd} take≥${CFG.takeEdgeBps}bp make≥${CFG.makeEdgeBps}bp`);
   const bye = () => { log('info', 'main', 'shutdown'); process.exit(0); };
   process.on('SIGINT', bye); process.on('SIGTERM', bye);
